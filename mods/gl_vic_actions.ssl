@@ -1,0 +1,71 @@
+/*
+    gl_vic_actions.ssl — snapshot Vic/Sulik inventories into INI files.
+
+    type=0: map-context global script only.
+    Every INV_WRITE_INTERVAL ticks dumps inventories to *_inventory.ini.
+    Python reads those files solely on SHOW_INVENTORY intents.
+*/
+
+#include "main.h"
+#include "sfall.h"
+
+#define VIC_INVENTORY_INI   "FalloutAI\\vic_inventory.ini"
+#define SULIK_INVENTORY_INI "FalloutAI\\sulik_inventory.ini"
+#define PID_VIC             (16777278)
+#define PID_SULIK           (16777313)
+#define REPEAT_FRAMES       2
+#define INV_WRITE_INTERVAL  300
+
+variable inv_write_timer := 0;
+
+procedure start;
+procedure map_update_p_proc;
+procedure write_vic_inventory;
+procedure write_sulik_inventory;
+
+procedure start begin
+   if game_loaded then begin
+      set_global_script_type(0);
+      set_global_script_repeat(REPEAT_FRAMES);
+   end else begin
+      inv_write_timer := inv_write_timer + 1;
+      if (inv_write_timer >= INV_WRITE_INTERVAL) then begin
+         inv_write_timer := 0;
+         call write_vic_inventory;
+         call write_sulik_inventory;
+      end
+   end
+end
+
+procedure map_update_p_proc begin
+end
+
+// ── Shared inventory serializer ──────────────────────────────────────────────
+// SSL lacks procedure parameters — use globals as pseudo-parameters.
+variable _inv_obj;
+variable _inv_ini;
+
+procedure write_inventory_to_ini begin
+   variable i    := 0;
+   variable item := inven_ptr(_inv_obj, i);
+   while (item and i < 20) do begin
+      set_ini_setting(_inv_ini + "|INVENTORY|ITEM_" + i, obj_name(item));
+      i    := i + 1;
+      item := inven_ptr(_inv_obj, i);
+   end
+   set_ini_setting(_inv_ini + "|INVENTORY|COUNT", i);
+end
+
+procedure write_vic_inventory begin
+   _inv_obj := party_member_obj(PID_VIC);
+   if (_inv_obj == 0) then return;
+   _inv_ini := VIC_INVENTORY_INI;
+   call write_inventory_to_ini;
+end
+
+procedure write_sulik_inventory begin
+   _inv_obj := party_member_obj(PID_SULIK);
+   if (_inv_obj == 0) then return;
+   _inv_ini := SULIK_INVENTORY_INI;
+   call write_inventory_to_ini;
+end

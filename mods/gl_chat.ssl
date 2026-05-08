@@ -1,0 +1,296 @@
+/*
+    gl_chat.ssl — in-game chat input bridge for AI (Fallout 2 + sfall).
+    Activation: T (opens inventory with chat overlay). Enter writes AI_INPUT.INI.
+    Escape closes. Default EN layout. Shift+Alt or ` on empty line toggles layout.
+    Cyrillic: engine lacks Russian IME; we remap DX scancodes (arg1) to CP1251 bytes.
+*/
+#include "main.h"
+#include "define_extra.h"
+#include "dik.h"
+
+#define CHAT_WIN_NAME    "chat_ui"
+#define CHAT_WIDTH       600
+#define CHAT_HEIGHT      30
+#define CHAT_MAX_LEN     200
+#define AI_INPUT_INI     "AI_INPUT.INI"
+#define AI_INPUT_SECTION "CHANNEL"
+#define AI_INPUT_KEY     "PLAYER_MSG"
+#define COLOR_BLACK      0
+#define COLOR_GREEN      9
+#define REPEAT_NORMAL    60
+#define REPEAT_CHAT      1
+#define CHAT_LAYOUT_INI     "AI_INPUT.INI"
+#define CHAT_LAYOUT_SECTION "SETTINGS"
+#define CHAT_LAYOUT_KEY     "LAYOUT"
+
+variable chat_active  := 0;
+variable chat_string  := "";
+variable chat_created := 0;
+variable chat_overlay_created := 0;     // IFACEBAR overlay so edited text/backspace redraws
+variable pending_close_inventory := 0;  // frames until tap_key(23); 0 = idle
+variable chat_layout  := 0;             // 0 = EN, 1 = RU (ЙЦУКЕН)
+variable chat_status_line := "";        // status above prompt (inventory log stays stale)
+
+procedure start;
+procedure keypress_handler;
+procedure redraw_chat;
+procedure map_update_p_proc;
+
+procedure start begin
+   if game_loaded then begin
+      register_hook_proc_spec(HOOK_KEYPRESS, keypress_handler);
+      set_global_script_repeat(REPEAT_NORMAL);
+      chat_active  := 0;
+      chat_string  := "";
+      chat_created := 0;
+      chat_overlay_created := 0;
+      chat_status_line := "";
+      // Restore saved keyboard layout from INI (more reliable than gvars)
+      variable saved := get_ini_setting(CHAT_LAYOUT_INI + "|" + CHAT_LAYOUT_SECTION + "|" + CHAT_LAYOUT_KEY);
+      if (saved == 1) then chat_layout := 1;
+      else chat_layout := 0;
+   end
+end
+
+procedure keypress_handler begin
+   // Args by index: arg0 press(1)/release(0), arg1 DX scancode, arg2 VK
+   variable event := get_sfall_arg_at(0);
+   variable key   := get_sfall_arg_at(1);  // scancode — reliable for Cyrillic (VK yields Latin)
+   variable vkey  := get_sfall_arg_at(2);
+
+   if (chat_active == 1) then begin
+      // Drain engine keyboard queue (sfall metarule 201)
+      clear_keyboard_buffer;
+      // Neutralize hook args so vanilla sees Key Up code 0
+      set_sfall_arg(0, 0);
+      set_sfall_arg(1, 0);
+      set_sfall_arg(2, 0);
+      set_sfall_return(0);
+
+      if (event == 1) then begin  // handle real key-down only
+         // ESC — discard input, close overlay, close inventory after short delay
+         if (key == 0x01) then begin
+            chat_active := 0;
+            if (chat_overlay_created) then begin
+               overlay_destroy(WINTYPE_IFACEBAR);
+               chat_overlay_created := 0;
+            end
+            hide_window(CHAT_WIN_NAME);
+            pending_close_inventory := 5;  // tap_key(23) after 5 frames
+            set_global_script_repeat(1);
+         end
+         // ENTER — commit buffer to INI, hide UI, schedule inventory close
+         else if (key == 0x1C) then begin
+            set_ini_setting(AI_INPUT_INI + "|" + AI_INPUT_SECTION + "|" + AI_INPUT_KEY, chat_string);
+            // Echo player text to message log + floating caption
+            if (chat_string != "") then begin
+               // Log includes PC name (matches Vic lines)
+               display_msg(dude_name + ": " + chat_string);
+               // Floating caption — plain text only
+               float_msg(dude_obj, chat_string, FLOAT_MSG_YELLOW);
+            end
+            chat_active := 0;
+            if (chat_overlay_created) then begin
+               overlay_destroy(WINTYPE_IFACEBAR);
+               chat_overlay_created := 0;
+            end
+            hide_window(CHAT_WIN_NAME);
+            pending_close_inventory := 5;
+            set_global_script_repeat(1);
+         end
+         // Backspace — trim final character
+         else if (key == 0x0E) then begin
+            if (strlen(chat_string) > 0) then
+               chat_string := substr(chat_string, 0, -1);
+         end
+         // Shift+Alt toggles layout (persist to INI)
+         else if (key == DIK_LSHIFT or key == DIK_RSHIFT) then begin
+            if (key_pressed(DIK_LALT) or key_pressed(DIK_RALT)) then begin
+               chat_layout := 1 - chat_layout;
+               set_ini_setting(CHAT_LAYOUT_INI + "|" + CHAT_LAYOUT_SECTION + "|" + CHAT_LAYOUT_KEY, chat_layout);
+            end
+         end
+         // Backtick on empty buffer toggles layout (persist to INI)
+         else if (key == DIK_GRAVE and strlen(chat_string) == 0) then begin
+            chat_layout := 1 - chat_layout;
+            set_ini_setting(CHAT_LAYOUT_INI + "|" + CHAT_LAYOUT_SECTION + "|" + CHAT_LAYOUT_KEY, chat_layout);
+         end
+         // Printable keys: RU path maps scan→CP1251; EN uses VK/Latin path
+         else begin
+            if (strlen(chat_string) < CHAT_MAX_LEN) then begin
+               variable ch := 0;
+               variable shift_down := key_pressed(DIK_LSHIFT) or key_pressed(DIK_RSHIFT);
+
+               // Russian ЙЦУКЕН (CP1251) via physical scancode
+               if (chat_layout == 1) then begin
+                  if (key == DIK_Q) then begin if (shift_down) then ch := 201; else ch := 233; end       // Й/й
+                  else if (key == DIK_W) then begin if (shift_down) then ch := 214; else ch := 246; end // Ц/ц
+                  else if (key == DIK_E) then begin if (shift_down) then ch := 211; else ch := 243; end // У/у
+                  else if (key == DIK_R) then begin if (shift_down) then ch := 202; else ch := 234; end // К/к
+                  else if (key == DIK_T) then begin if (shift_down) then ch := 197; else ch := 229; end // Е/е
+                  else if (key == DIK_Y) then begin if (shift_down) then ch := 205; else ch := 237; end // Н/н
+                  else if (key == DIK_U) then begin if (shift_down) then ch := 195; else ch := 227; end // Г/г
+                  else if (key == DIK_I) then begin if (shift_down) then ch := 216; else ch := 248; end // Ш/ш
+                  else if (key == DIK_O) then begin if (shift_down) then ch := 217; else ch := 249; end // Щ/щ
+                  else if (key == DIK_P) then begin if (shift_down) then ch := 199; else ch := 231; end // З/з
+                  else if (key == DIK_LBRACKET) then begin if (shift_down) then ch := 213; else ch := 245; end // Х/х
+                  else if (key == DIK_RBRACKET) then begin if (shift_down) then ch := 218; else ch := 250; end // Ъ/ъ
+                  else if (key == DIK_A) then begin if (shift_down) then ch := 212; else ch := 244; end // Ф/ф
+                  else if (key == DIK_S) then begin if (shift_down) then ch := 219; else ch := 251; end // Ы/ы
+                  else if (key == DIK_D) then begin if (shift_down) then ch := 194; else ch := 226; end // В/в
+                  else if (key == DIK_F) then begin if (shift_down) then ch := 192; else ch := 224; end // А/а
+                  else if (key == DIK_G) then begin if (shift_down) then ch := 207; else ch := 239; end // П/п
+                  else if (key == DIK_H) then begin if (shift_down) then ch := 208; else ch := 240; end // Р/р
+                  else if (key == DIK_J) then begin if (shift_down) then ch := 206; else ch := 238; end // О/о
+                  else if (key == DIK_K) then begin if (shift_down) then ch := 203; else ch := 235; end // Л/л
+                  else if (key == DIK_L) then begin if (shift_down) then ch := 196; else ch := 228; end // Д/д
+                  else if (key == DIK_SEMICOLON) then begin if (shift_down) then ch := 198; else ch := 230; end // Ж/ж
+                  else if (key == DIK_APOSTROPHE) then begin if (shift_down) then ch := 221; else ch := 253; end // Э/э
+                  else if (key == DIK_GRAVE) then begin if (shift_down) then ch := 168; else ch := 184; end   // Ё/ё
+                  else if (key == DIK_Z) then begin if (shift_down) then ch := 223; else ch := 255; end // Я/я
+                  else if (key == DIK_X) then begin if (shift_down) then ch := 215; else ch := 247; end // Ч/ч
+                  else if (key == DIK_C) then begin if (shift_down) then ch := 209; else ch := 241; end // С/с
+                  else if (key == DIK_V) then begin if (shift_down) then ch := 204; else ch := 236; end // М/м
+                  else if (key == DIK_B) then begin if (shift_down) then ch := 200; else ch := 232; end // И/и
+                  else if (key == DIK_N) then begin if (shift_down) then ch := 210; else ch := 242; end // Т/т
+                  else if (key == DIK_M) then begin if (shift_down) then ch := 220; else ch := 252; end // Ь/ь
+                  else if (key == DIK_COMMA) then begin if (shift_down) then ch := 193; else ch := 225; end // Б/б
+                  else if (key == DIK_PERIOD or key == DIK_DECIMAL) then begin if (shift_down) then ch := 222; else ch := 254; end // Ю/ю
+                  else if (key == DIK_SLASH) then begin if (shift_down) then ch := 44; else ch := 46; end    // . / ,
+                  else if (key == DIK_7) then begin if (shift_down) then ch := 63; else ch := 55; end       // ? / 7
+               end
+
+               // English letters + shared digits/space
+               if (ch == 0) then begin
+               // Digits 0–9 (VK == ASCII); shifted punctuation row
+               if (vkey >= 48 and vkey <= 57) then begin
+                  if (shift_down) then begin
+                     // 0x30–0x39: 0..9
+                     if (vkey == 48) then ch := 41;      // ) on 0
+                     else if (vkey == 49) then ch := 33; // ! on 1
+                     else if (vkey == 50) then ch := 64; // @ on 2
+                     else if (vkey == 51) then ch := 35; // # on 3
+                     else if (vkey == 52) then ch := 36; // $ on 4
+                     else if (vkey == 53) then ch := 37; // % on 5
+                     else if (vkey == 54) then ch := 94; // ^ on 6
+                     else if (vkey == 55) then ch := 38; // & on 7
+                     else if (vkey == 56) then ch := 42; // * on 8
+                     else if (vkey == 57) then ch := 40; // ( on 9
+                  end else
+                     ch := vkey;
+               end
+               // Spacebar
+               else if (vkey == 32) then
+                  ch := 32;
+               // Latin A–Z: lowercase unless Shift
+               else if (vkey >= 65 and vkey <= 90) then begin
+                  ch := vkey;
+                  if (not shift_down) then
+                     ch := ch + 32;
+               end
+               // Punctuation via DX scancode (US layout assumptions)
+               else if (key == DIK_COMMA) then begin // , <
+                  if (shift_down) then ch := 60; else ch := 44;
+               end
+               else if (key == DIK_PERIOD or key == DIK_DECIMAL) then begin // . >
+                  if (shift_down) then ch := 62; else ch := 46;
+               end
+               else if (key == DIK_SLASH) then begin // / ?
+                  if (shift_down) then ch := 63; else ch := 47;
+               end
+               else if (key == DIK_SEMICOLON) then begin // ; :
+                  if (shift_down) then ch := 58; else ch := 59;
+               end
+               else if (key == DIK_APOSTROPHE) then begin // ' "
+                  if (shift_down) then ch := 34; else ch := 39;
+               end
+               else if (key == DIK_LBRACKET) then begin // [ {
+                  if (shift_down) then ch := 123; else ch := 91;
+               end
+               else if (key == DIK_RBRACKET) then begin // ] }
+                  if (shift_down) then ch := 125; else ch := 93;
+               end
+               else if (key == DIK_MINUS) then begin // - _
+                  if (shift_down) then ch := 95; else ch := 45;
+               end
+               else if (key == DIK_EQUALS) then begin // = +
+                  if (shift_down) then ch := 43; else ch := 61;
+               end
+               else if (key == DIK_GRAVE) then begin // ` ~
+                  if (shift_down) then ch := 126; else ch := 96;
+               end
+
+               end  // end EN branch inside if (ch == 0)
+
+               if (ch != 0) then
+                  chat_string := chat_string + sprintf("%c", ch);
+            end
+         end
+      end
+
+      call redraw_chat;
+      return;
+   end
+
+   // Chat idle — listen for T (0x14)
+   if (event == 1 and key == 0x14) then begin  // T opens inventory + overlay chat
+      tap_key(23);  // I key opens inventory (vanilla lock)
+      if (chat_created == 0) then begin
+         variable scr_w := get_screen_width;
+         variable scr_h := get_screen_height;
+         variable win_x := (scr_w / 2) - (CHAT_WIDTH / 2);
+         variable win_y := scr_h - CHAT_HEIGHT;
+         create_win_flag(CHAT_WIN_NAME, win_x, win_y, CHAT_WIDTH, CHAT_HEIGHT, WIN_FLAG_MOVEONTOP);
+         chat_created := 1;
+      end
+      chat_string := "";
+      show_window(CHAT_WIN_NAME);
+      chat_active := 1;
+      // Preserve chat_layout across openings — lives in INI + RAM
+      chat_status_line := "";
+      set_global_script_repeat(REPEAT_CHAT);
+      call redraw_chat;
+   end
+end
+
+procedure redraw_chat begin
+   if (chat_active == 0 or chat_created == 0) then return;
+
+   variable scr_w := get_screen_width;
+   variable scr_h := get_screen_height;
+   variable win_x := (scr_w / 2) - (CHAT_WIDTH / 2);
+   variable win_y := scr_h - CHAT_HEIGHT;
+
+   show_window(CHAT_WIN_NAME);
+   win_fill_color(0, 0, CHAT_WIDTH, CHAT_HEIGHT, COLOR_BLACK);
+
+   variable bar_x := get_interface_x(WINTYPE_IFACEBAR);
+   variable bar_y := get_interface_y(WINTYPE_IFACEBAR);
+   if (bar_x == -1 or bar_y == -1) then return;
+   variable tx := win_x - bar_x + 8;
+   variable ty := win_y - bar_y - 14;
+   if (ty < 0) then ty := 2;
+
+   // IFACEBAR overlay: clear text rect each redraw so backspace updates visibly
+   if (chat_overlay_created == 0) then begin
+      overlay_create(WINTYPE_IFACEBAR);
+      chat_overlay_created := 1;
+   end
+   overlay_clear_rectangle(WINTYPE_IFACEBAR, tx, ty, CHAT_WIDTH - 16, 20);
+   interface_print(chat_string, WINTYPE_IFACEBAR, tx, ty, 145);
+   intface_redraw;
+end
+
+procedure map_update_p_proc begin
+   // Close inventory (I) a few frames after Enter/Esc
+   if (pending_close_inventory > 0) then begin
+      pending_close_inventory := pending_close_inventory - 1;
+      if (pending_close_inventory == 0) then begin
+         set_global_script_repeat(REPEAT_NORMAL);
+         tap_key(23);
+      end
+   end
+   if (chat_active) then begin
+      call redraw_chat;
+   end
+end

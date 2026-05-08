@@ -1,0 +1,123 @@
+/*
+    gl_spawn_companions.ssl — debug companion spawn for routing smoke-tests.
+
+    PgUp  — spawn everyone near the player (comment out extras).
+    PgDn  — dump nearby critter PIDs.
+
+    Uses key_pressed polling instead of raw hooks (more reliable on laptops).
+*/
+
+#include "main.h"
+#include "sfall.h"
+#include "dik.h"
+
+// ── Canonical vanilla companion PIDs (Fallout 2) ─────────────────────────────
+#define PID_VIC      (16777278)
+#define PID_SULIK    (16777313)
+#define PID_CASSIDY  (16777305)
+#define PID_LENNY    (16777323)
+#define PID_MARCUS   (16777377)
+#define PID_MYRON    (16777376)
+
+variable key_pgup_was_down := 0;
+variable key_pgdn_was_down := 0;
+
+procedure start;
+procedure map_update_p_proc;
+procedure do_spawn;
+procedure do_probe;
+
+procedure start begin
+   if game_loaded then begin
+      set_global_script_type(0);
+      set_global_script_repeat(2);
+      display_msg("[SPAWN] Loaded. PgUp=spawn PgDn=probe PID.");
+   end else begin
+      variable pgup := key_pressed(DIK_PGUP);
+      variable pgdn := key_pressed(DIK_PGDN);
+
+      if (pgup and not key_pgup_was_down) then begin
+         display_msg("[SPAWN] PgUp pressed!");
+         call do_spawn;
+      end
+      key_pgup_was_down := pgup;
+
+      if (pgdn and not key_pgdn_was_down) then begin
+         call do_probe;
+      end
+      key_pgdn_was_down := pgdn;
+   end
+end
+
+procedure map_update_p_proc begin
+end
+
+procedure do_spawn begin
+   variable dude_t := tile_num(dude_obj);
+   variable elev   := elevation(dude_obj);
+   variable obj;
+
+   display_msg("[SPAWN] tile=" + dude_t + " elev=" + elev);
+
+   // Companion spawn helper macro
+   // Directions 0–5 step around the player's hex ring
+   #define SPAWN_ONE(pid, dir, name) \
+      if (party_member_obj(pid) == 0) then begin \
+         obj := create_object_sid(pid, tile_num_in_direction(dude_t, dir, 2), elev, -1); \
+         if (obj != 0) then begin party_add(obj); display_msg(name + " added."); end \
+         else display_msg("SPAWN ERROR: " + name + " (pid=" + pid + ")"); \
+      end else display_msg(name + " already in party.");
+
+   SPAWN_ONE(PID_SULIK,   0, "Sulik")
+   SPAWN_ONE(PID_MARCUS,  1, "Marcus")
+   SPAWN_ONE(PID_CASSIDY, 2, "Cassidy")
+   SPAWN_ONE(PID_LENNY,   3, "Lenny")
+   SPAWN_ONE(PID_MYRON,   4, "Myron")
+   // SPAWN_ONE(PID_VIC,  5, "Vic")   // Vic is usually already recruited
+end
+
+// ── PgDn: dump critter PIDs on neighboring tiles ────────────────────────────
+procedure do_probe begin
+   variable dude_t := tile_num(dude_obj);
+   variable elev   := elevation(dude_obj);
+   variable dir;
+   variable dist;
+   variable t;
+   variable objs;
+   variable obj;
+   variable found := 0;
+
+   display_msg("=== PROBE: party members ===");
+   variable plist := party_member_list(1);
+   foreach obj in plist begin
+      if (obj != dude_obj) then begin
+         display_msg("  PARTY " + obj_name(obj) + " PID=" + obj_pid(obj));
+         found := found + 1;
+      end
+   end
+
+   display_msg("=== PROBE: nearby (r=3) ===");
+   // Ring scan via tile_num_in_direction (Fallout hex grid)
+   dist := 1;
+   while (dist <= 3) do begin
+      dir := 0;
+      while (dir <= 5) do begin
+         t := tile_num_in_direction(dude_t, dir, dist);
+         objs := tile_get_objs(t, elev);
+         foreach obj in objs begin
+            if (obj != dude_obj and obj_type(obj) == 1) then begin
+               display_msg("  NEAR " + obj_name(obj)
+                  + " PID=" + obj_pid(obj)
+                  + " d" + dir + "r" + dist);
+               found := found + 1;
+            end
+         end
+         dir := dir + 1;
+      end
+      dist := dist + 1;
+   end
+
+   if (found == 0) then
+      display_msg("  (nothing nearby — move closer)");
+   display_msg("=== END PROBE ===");
+end

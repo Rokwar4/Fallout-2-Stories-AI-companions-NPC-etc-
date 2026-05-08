@@ -1,0 +1,67 @@
+/*
+    gl_sulik_chat.ssl — Sulik AI companion chat bubble relay.
+
+    set_global_script_type(1): runs whenever UI cursor is visible
+    (inventory, dialogs, world map) — replies show instantly.
+*/
+
+#include "main.h"
+#include "sfall.h"
+
+#define SULIK_CHAT_PATH  "FalloutAI\\sulik_chat_out.txt"
+#define SULIK_CHAT_TMP   "_sulik_chat_tmp"
+#define SULIK_MSG_MAX    250
+#define REPEAT_FRAMES    1
+#define PID_SULIK        (16777313)
+
+variable last_sulik_msg := "";
+
+procedure start;
+procedure read_sulik_file;
+
+procedure start begin
+   if game_loaded then begin
+      set_global_script_type(1);
+      set_global_script_repeat(REPEAT_FRAMES);
+      last_sulik_msg := read_sulik_file;
+   end else begin
+      variable msg;
+      variable sulik_obj;
+      msg := read_sulik_file;
+      if (msg != "" and msg != last_sulik_msg) then begin
+         last_sulik_msg := msg;
+         display_msg("Sulik: " + msg);
+         sulik_obj := party_member_obj(PID_SULIK);
+         if (sulik_obj != 0) then begin
+            float_msg(sulik_obj, msg, FLOAT_MSG_YELLOW);
+         end else begin
+            float_msg(dude_obj, "Sulik: " + msg, FLOAT_MSG_YELLOW);
+         end
+      end
+   end
+end
+
+procedure read_sulik_file begin
+   variable id := fs_copy(SULIK_CHAT_TMP, SULIK_CHAT_PATH);
+   if (id < 0) then return "";
+
+   variable sz := fs_size(id);
+   if (sz <= 0) then begin
+      fs_delete(id);
+      return "";
+   end
+   if (sz > SULIK_MSG_MAX) then sz := SULIK_MSG_MAX;
+
+   variable s := "";
+   variable i := 0;
+   variable b;
+   while (i < sz) do begin
+      b := fs_read_byte(id);
+      if (b < 0) then break;
+      s := s + sprintf("%c", b);
+      i := i + 1;
+   end
+
+   fs_delete(id);
+   return s;
+end

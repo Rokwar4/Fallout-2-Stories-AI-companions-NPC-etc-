@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+.env
+.env.*
+!.env.example
+
+# Local SSL compiler (supply compile.exe yourself)
+compile.exe
+
+# Compiled scripts (rebuild locally)
+mods/*.int
+
+# Agent temp files / atomic writes
+*.tmp
+
+# Session-specific data (if copied next to the game — not from this repo)
+# Avoid committing vic_debug.ini etc. if you copy the whole tree

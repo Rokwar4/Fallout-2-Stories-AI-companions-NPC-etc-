@@ -1,0 +1,182 @@
+/*
+    Old Ed radio telemetry bridge.
+
+    Emits ASCII-safe hooks into radio.ini for the Python watcher.
+    Keep literal strings ASCII-only inside SSL — decoding stays predictable on the bot side.
+*/
+#include "main.h"
+
+#define RADIO_INI           "radio.ini"
+#define EVENTS_SECTION      "Events"
+#define EVENT_BUFFER_KEY    "EventBuffer"
+#define RESET_BROADCAST_KEY "ResetBroadcastTimer"
+#define WORLD_HASH_KEY      "WorldHash"
+#define REPEAT_FRAMES       60
+#define RADIO_OUT_PATH      "FalloutAI\\radio_out.txt"
+#define RADIO_VFS_TMP       "_radio_tmp"
+#define RADIO_MSG_MAX       250
+#define SKILL_LOCKPICK      (9)
+
+variable last_map_id := -1;
+variable last_radio_msg := "";
+
+procedure start;
+procedure log_event(variable text);
+procedure gamemode_handler;
+procedure combatdamage_handler;
+procedure encounter_handler;
+procedure steal_handler;
+procedure gvar_is_tracked(variable gvar_index);
+procedure setglobalvar_handler;
+procedure useskill_handler;
+procedure map_update_p_proc;
+procedure map_enter_p_proc;
+procedure read_radio_file;
+
+procedure start begin
+   if game_loaded then begin
+      register_hook_proc(HOOK_GAMEMODECHANGE, gamemode_handler);
+      register_hook_proc(HOOK_COMBATDAMAGE, combatdamage_handler);
+      register_hook_proc(HOOK_ENCOUNTER, encounter_handler);
+      register_hook_proc(HOOK_STEAL, steal_handler);
+      register_hook_proc(HOOK_SETGLOBALVAR, setglobalvar_handler);
+      register_hook_proc(HOOK_USESKILL, useskill_handler);
+      // Fresh session markers — stagger repeats ~once per REPEAT_FRAMES ticks via gameplay clocks
+      set_ini_setting(RADIO_INI + "|" + EVENTS_SECTION + "|" + EVENT_BUFFER_KEY, "");
+      set_ini_setting(RADIO_INI + "|" + EVENTS_SECTION + "|" + RESET_BROADCAST_KEY, "1");
+      // Save hash: map index + game time (ticks survive reload quirks cleanly enough)
+      set_ini_setting(RADIO_INI + "|" + EVENTS_SECTION + "|" + WORLD_HASH_KEY, cur_map_index + "_" + game_time);
+      set_global_script_repeat(REPEAT_FRAMES);
+      display_msg("Old Ed Radio: logging enabled.");
+   end
+
+   // Hooks capture telemetry continuously; map_update_p_proc polls Python-authored radio_out.txt.
+end
+
+procedure map_update_p_proc begin
+   variable msg;
+   msg := read_radio_file;
+   if (msg != "" and msg != "shown" and msg != last_radio_msg) then begin
+      last_radio_msg := msg;
+      display_msg(msg);
+      float_msg(dude_obj, msg, FLOAT_MSG_WHITE);
+   end
+end
+
+procedure map_enter_p_proc begin
+   call log_event("ENTER_MAP_ID: " + cur_map_index);
+end
+
+procedure read_radio_file begin
+   variable id := fs_copy(RADIO_VFS_TMP, RADIO_OUT_PATH);
+   if (id < 0) then return "";
+   variable sz := fs_size(id);
+   if (sz <= 0) then begin
+      fs_delete(id);
+      return "";
+   end
+   if (sz > RADIO_MSG_MAX) then sz := RADIO_MSG_MAX;
+   variable s := "";
+   variable i := 0;
+   variable b;
+   while (i < sz) do begin
+      b := fs_read_byte(id);
+      if (b < 0) then break;
+      s := s + sprintf("%c", b);
+      i := i + 1;
+   end
+   fs_delete(id);
+   return s;
+end
+
+// Delimiter: one line in ini, no newlines (avoid ini multiline issues)
+#define EVENT_DELIM " | "
+procedure log_event(variable text) begin
+   variable current := get_ini_string(RADIO_INI + "|" + EVENTS_SECTION + "|" + EVENT_BUFFER_KEY);
+   if (current == "" or current == -1) then current := "";
+   variable new_val;
+   if (current == "") then new_val := text; else new_val := current + EVENT_DELIM + text;
+   set_ini_setting(RADIO_INI + "|" + EVENTS_SECTION + "|" + EVENT_BUFFER_KEY, new_val);
+end
+
+procedure gamemode_handler begin
+   variable dummy;
+   dummy := get_sfall_arg;
+   dummy := get_sfall_arg;
+   if (get_game_mode bwand LOCALMAP) then begin
+      variable map_id := cur_map_index;
+      if (map_id != last_map_id) then begin
+         last_map_id := map_id;
+         call log_event("ENTER_MAP_ID: " + map_id);
+      end
+   end
+end
+
+procedure encounter_handler begin
+   variable ev_type := get_sfall_arg_at(0);   // 0 = random, 1 = player chose "Yes" to visit
+   variable map_id := get_sfall_arg_at(1);   // map ID (MAPS.TXT), same for random and voluntary
+   variable is_special := get_sfall_arg_at(2);
+   variable table_num := get_sfall_arg_at(3); // encounter table number, -1 if not encounter
+   variable table_idx := get_sfall_arg_at(4); // encounter index in table, -1 if not encounter
+   variable suffix;
+   suffix := "";
+   if (table_num >= 0 and table_idx >= 0) then
+      suffix := "," + table_num + "," + table_idx;
+   if (ev_type == 0) then begin
+      if (is_special == 1) then
+         call log_event("ENCOUNTER_SPECIAL: " + map_id + suffix);
+      else
+         call log_event("ENCOUNTER: " + map_id + suffix);
+   end else if (ev_type == 1) then begin
+      if (is_special == 1) then
+         call log_event("ENCOUNTER_VOLUNTARY_SPECIAL: " + map_id + suffix);
+      else
+         call log_event("ENCOUNTER_VOLUNTARY: " + map_id + suffix);
+   end
+end
+
+procedure steal_handler begin
+   variable thief := get_sfall_arg_at(0);
+   variable item := get_sfall_arg_at(2);
+   variable action := get_sfall_arg_at(3);
+   if (thief == dude_obj and action == 0) then
+      call log_event("STEAL: " + obj_name(item));
+end
+
+procedure gvar_is_tracked(variable gvar_index) begin
+   if (gvar_index == 1 or gvar_index == 6 or gvar_index == 11 or gvar_index == 13 or gvar_index == 18 or gvar_index == 19 or gvar_index == 32 or gvar_index == 70 or gvar_index == 71 or gvar_index == 72 or gvar_index == 77 or gvar_index == 83 or gvar_index == 93 or gvar_index == 101 or gvar_index == 103 or gvar_index == 111 or gvar_index == 112 or gvar_index == 113 or gvar_index == 128 or gvar_index == 134 or gvar_index == 135 or gvar_index == 136 or gvar_index == 143 or gvar_index == 155 or gvar_index == 172 or gvar_index == 174 or gvar_index == 175 or gvar_index == 188 or gvar_index == 202 or gvar_index == 231 or gvar_index == 232 or gvar_index == 249 or gvar_index == 260 or gvar_index == 263 or gvar_index == 292 or gvar_index == 304 or gvar_index == 305 or gvar_index == 312 or gvar_index == 344 or gvar_index == 362 or gvar_index == 367 or gvar_index == 385 or gvar_index == 389 or gvar_index == 395 or gvar_index == 526 or gvar_index == 537 or gvar_index == 538 or gvar_index == 563) then
+      return 1;
+   return 0;
+end
+
+procedure setglobalvar_handler begin
+   variable gvar_index := get_sfall_arg_at(0);
+   variable value := get_sfall_arg_at(1);
+   if (gvar_is_tracked(gvar_index)) then
+      call log_event("GVAR: " + gvar_index + "|" + value);
+end
+
+procedure useskill_handler begin
+   variable user := get_sfall_arg_at(0);
+   variable skill := get_sfall_arg_at(2);
+   if (user == dude_obj and skill == SKILL_LOCKPICK) then
+      call log_event("LOCKPICK");
+end
+
+procedure combatdamage_handler begin
+   variable target := get_sfall_arg_at(0);
+   variable attacker := get_sfall_arg_at(1);
+   variable damage := get_sfall_arg_at(2);
+   variable target_name;
+   variable hp_now;
+
+   if (attacker == dude_obj) then begin
+      target_name := obj_name(target);
+      hp_now := get_critter_stat(target, STAT_current_hp);
+      if (hp_now > 0 and damage >= hp_now) then
+         call log_event("PLAYER_KILL: " + target_name);
+   end
+
+   if (target == dude_obj and damage >= 20) then
+      call log_event("PLAYER_HURT: " + damage + " dmg from " + obj_name(attacker));
+end

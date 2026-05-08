@@ -1,0 +1,49 @@
+# world_news.txt — wasteland headline seeds for Old Ed
+# One headline seed per line
+
+# Politics
+Brotherhood patrols tighten near Sierra Nevada | prospectors complain | trade crawling | bitterness
+NCR slaps new caravan tariffs | Hub trader ranting | caps spike everywhere | cynicism
+Enclave spotted off the coast | drunk fisher swears | shoreline towns panic | dread
+Hubologists packing crowds in San Francisco | dock drunk saw it | suckers donate caps | mockery
+Vault City seals gates to refugees | merchant gossip | tent rings swelling | gloom
+Redding halted mines over wanamingos | miner testimony | town bleeding caps | despair
+NCR and Vault City trade war brewing | clerk leaked | routes rerouting | tension
+Modoc's new mayor promises order | farmers shrug | nothing changes | sarcasm
+
+# Rumors
+Whispers of a trenchcoat gunslinger | bounty hunter tale | raiders dodge highways | legend
+Caravan ghosts in the wastes | night guard swears | travelers fear midnight runs | spook
+Huge mutant near Military Base | scavenger claim | district avoided | fear
+Pre-war bunker stacked with tech | diggers whisper | gangs converging | greed
+Something massive stirring Denver ruins | NCR scout radio | scouts vanishing | dread
+Trader swears he saw live Deathclaw | bar laughs | convoys reroute anyway | irony
+Den drunk saw the Master | crowd jeers | doors barred at night | black humor
+
+# Nature
+Radstorm crawling south | old Geiger screaming | towns batten hatches | dread
+Deathclaw packs shredding caravans | survivor guard quote | roads emptying | fear
+Mutant locust swarm stripped Modoc fields | farmer crying | famine close | gloom
+Fire geckos multiplied | hunters mad | hides worthless | irony
+Ruins hotter on Geiger | prospectors measured | expeditions canceled | dread
+Sandstorm socked Redding a week | wagons stranded | town wheezing | despair
+
+# Economy
+Ammo prices jumped | Hub merchant wire | folks shoot less | cynicism
+Clean water shortage | empty wagons | fistfights over barrels | bleakness
+Nuka-Cola supply resurfaced | bartender cheerful | prices insane | mockery
+New Vault City stim formula | doctor bragging | addicts bloom | sarcasm
+Brahmin beef crashed | herders whining | herds culled | despair
+Smugglers punched through NCR cordon | dock rumor | clerks furious | schadenfreude
+Slave riot flared in Den | overseer tale | drowned fast | brutality
+Gecko sells watts to NCR | tech confirms | lights on, souls off | irony
+RadAway spiked after spill | pharmacist memo | sick dying | gloom
+
+# Incidents
+Redding arms depot blew | smoke column for miles | scavengers inbound | cynicism
+Fire ate half Modoc | farmers fled | aid absent | gloom
+Den under raider siege | caravans stalled | city rotting slow | brutality
+Klamath merchant murdered | sheriff drunk | case cold | sarcasm
+NCR caravan hit | guards dead | highways lethal | dread
+Mass poisoning at Den saloon | bartender vanished | patrons still drinking | black humor
+Bishop shooters tearing up New Reno | gamblers fleeing | casinos shutter | irony

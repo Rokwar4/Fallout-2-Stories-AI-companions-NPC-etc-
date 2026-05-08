@@ -1,0 +1,4 @@
+# Compatible with current chat.completions API
+openai>=1.56.0,<2.0.0
+# Loads OPENAI_API_KEY / FALLOUT2_GAME_DIR from local .env
+python-dotenv>=1.0.0,<2.0.0

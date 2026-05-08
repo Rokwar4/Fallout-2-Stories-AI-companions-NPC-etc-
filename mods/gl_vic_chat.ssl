@@ -1,0 +1,70 @@
+/*
+    gl_vic_chat.ssl — Vic AI companion chat bubble relay.
+
+    set_global_script_type(1): runs whenever UI cursor is visible
+    (inventory, dialogs, world map) — replies show instantly.
+
+    Gameplay verbs (APPROACH, etc.) are handled in gl_vic_actions.ssl
+    via map_update_p_proc (map-local script).
+*/
+
+#include "main.h"
+#include "sfall.h"
+
+#define VIC_CHAT_PATH  "FalloutAI\\vic_chat_out.txt"
+#define VIC_CHAT_TMP   "_vic_chat_tmp"
+#define VIC_MSG_MAX    250
+#define REPEAT_FRAMES  1
+#define PID_VIC        (16777278)
+
+variable last_vic_msg := "";
+
+procedure start;
+procedure read_vic_file;
+
+procedure start begin
+   if game_loaded then begin
+      set_global_script_type(1);
+      set_global_script_repeat(REPEAT_FRAMES);
+      last_vic_msg := read_vic_file;
+   end else begin
+      variable msg;
+      variable vic_obj;
+      msg := read_vic_file;
+      if (msg != "" and msg != last_vic_msg) then begin
+         last_vic_msg := msg;
+         display_msg("Vic: " + msg);
+         vic_obj := party_member_obj(PID_VIC);
+         if (vic_obj != 0) then begin
+            float_msg(vic_obj, msg, FLOAT_MSG_YELLOW);
+         end else begin
+            float_msg(dude_obj, "Vic: " + msg, FLOAT_MSG_YELLOW);
+         end
+      end
+   end
+end
+
+procedure read_vic_file begin
+   variable id := fs_copy(VIC_CHAT_TMP, VIC_CHAT_PATH);
+   if (id < 0) then return "";
+
+   variable sz := fs_size(id);
+   if (sz <= 0) then begin
+      fs_delete(id);
+      return "";
+   end
+   if (sz > VIC_MSG_MAX) then sz := VIC_MSG_MAX;
+
+   variable s := "";
+   variable i := 0;
+   variable b;
+   while (i < sz) do begin
+      b := fs_read_byte(id);
+      if (b < 0) then break;
+      s := s + sprintf("%c", b);
+      i := i + 1;
+   end
+
+   fs_delete(id);
+   return s;
+end

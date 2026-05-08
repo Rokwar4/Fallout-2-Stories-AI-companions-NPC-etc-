@@ -1,5 +1,7 @@
 # Fallout 2 — AI companions and Old Ed radio
 
+*Integrating LLM (AI) into Fallout 2: dynamic radio, smart companions, and a living sandbox.*
+
 Global script sources (sfall SSL), Python backend (`FalloutAI/ai_characters.py`), agent data, and LLM integration content.
 
 ## Requirements
